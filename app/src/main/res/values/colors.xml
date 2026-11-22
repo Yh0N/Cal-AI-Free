@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bgTop">#17121C</color>
+    <color name="bgBottom">#07060A</color>
+    <color name="card">#141118</color>
+    <color name="cardBorder">#252030</color>
+    <color name="cardSoft">#1B1722</color>
+    <color name="track">#2A2531</color>
+    <color name="textPrimary">#FFFFFF</color>
+    <color name="textMuted">#A19BAE</color>
+    <color name="textDim">#6E6879</color>
+    <color name="ringTrack">#2A2731</color>
+    <color name="flame">#FF9F45</color>
+    <color name="energy">#FFA94D</color>
+    <color name="protein">#FF6B6B</color>
+    <color name="carbs">#F5C451</color>
+    <color name="fats">#6FA8E0</color>
+    <color name="fiber">#A98BD6</color>
+    <color name="sugar">#FF7FA8</color>
+    <color name="sodium">#E8C766</color>
+    <color name="green">#4CD964</color>
+    <color name="good">#5BD07F</color>
+    <color name="warn">#F0A64D</color>
+    <color name="bad">#FF6B6B</color>
+    <color name="navBg">#100D16</color>
+    <color name="pillBg">#241E2F</color>
+    <color name="ink">#0B0910</color>
+    <color name="whiteSoft">#F4F2F7</color>
+</resources>

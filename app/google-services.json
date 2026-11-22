@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1000603468958",
+    "project_id": "cal-ai-free",
+    "storage_bucket": "cal-ai-free.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1000603468958:android:38b346a491f3e74a44a78f",
+        "android_client_info": {
+          "package_name": "com.jhon1.calfree"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1000603468958-hnnokj38h3otbeh7v5l6j9202vffkkd0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jhon1.calfree",
+            "certificate_hash": "5b51be92d77ff2983acc3e13c01fe95b96186ad6"
+          }
+        },
+        {
+          "client_id": "1000603468958-cps9k0i15ct8iuhuifslrhmhq7sheniu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAb7YUM971YzgaRvmBjasM-mUEcB8ACeTw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1000603468958-cps9k0i15ct8iuhuifslrhmhq7sheniu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,24 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+
+# Secretos: la API key de Gemini vive acá y NO se sube
+app/src/main/java/com/jhon1/calfree/Secrets.java
+
+# Binarios y credenciales
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Varios
+.DS_Store
+*.log
