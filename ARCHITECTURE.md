@@ -13,22 +13,28 @@ com.jhon1.calfree
 ├── LoginActivity.java          Registro / inicio de sesión con Google
 ├── OnboardingActivity.java     Datos personales y cálculo del plan
 ├── RingView.java               Vista custom de los anillos
-├── Secrets.java                Configuración (API key de Gemini, modelo por defecto)
+├── Secrets.java                Configuración personal (API key, fuera de git)
 │
 ├── ai/
 │   └── GeminiClient.java       Prompt, esquema JSON, llamada HTTP con fallback y parseo
 │
 ├── model/
-│   ├── Food.java               Resultado del análisis (totales + alimentos)
+│   ├── Food.java               Resultado del análisis (totales, alimentos y foto)
 │   └── Ingredient.java         Un alimento con gramos y calorías
 │
 ├── data/
 │   ├── Accounts.java           Cuentas locales y sesión (SharedPreferences)
 │   ├── Goals.java              Metas, perfil, peso, check-in y matemática nutricional
-│   └── Cloud.java              Espejo opcional en Firestore (tolera fallos)
+│   ├── Cloud.java              Espejo opcional en Firestore (tolera fallos)
+│   └── DayRepository.java      Comidas del día: clave, lectura/escritura y push
+│
+├── ui/
+│   ├── PhotoSheet.java         Hoja de 1 a 3 fotos: cámara, galería, X y analizar
+│   ├── ReviewSheet.java        Lista editable de alimentos antes de calcular
+│   └── Sheets.java             Estilo común de hojas inferiores y helper de dp
 │
 └── util/
-    └── Images.java             Miniaturas y foto → base64 con rotación EXIF corregida
+    └── Images.java             Miniaturas, rotación EXIF, foto → base64 y copia local
 ```
 
 ## Reglas de dependencia
@@ -36,20 +42,26 @@ com.jhon1.calfree
 - `model` no depende de nadie (solo Java estándar).
 - `ai` depende de `model` y de JSON; nunca de `android.*` ni de la UI.
 - `data` depende de `android.content` (prefs) y de JSON; no conoce Activities.
+- `ui` depende de `R`, `model` y `util`; recibe callbacks, no conoce `data`.
 - `util` puede depender de `android.*`, no de la UI ni de datos.
 - Las Activities son las únicas que tocan vistas y diálogos; delegan la lógica.
 
 ## Flujo de una comida
 
-1. `MainActivity` pide cámara/galería y acumula hasta 3 fotos (`pendingPhotos`).
-2. La hoja de fotos permite agregar otra o analizar; cada miniatura se puede quitar.
+1. `MainActivity` pide cámara/galería y se la pasa a `ui.PhotoSheet`.
+2. `PhotoSheet` acumula hasta 3 fotos, permite quitarlas con la X, sumar otra
+   desde cámara/galería o analizar. Al volver de la cámara muestra
+   "Foto tomada. ¿Agregar otra?".
 3. `util.Images.encode()` convierte cada foto a base64 (máx. 1200 px, rotación aplicada).
 4. `ai.GeminiClient.analyzePhotos()` llama a Gemini y devuelve un `model.Food`.
-5. La hoja de revisión enumera `Food.ingredients` y permite editar descripción/gramos
+5. `MainActivity` guarda la primera foto en `filesDir/meals/` y la asocia al `Food`.
+6. `ui.ReviewSheet` enumera `Food.ingredients` y permite editar descripción/gramos
    y agregar alimentos olvidados.
-6. Si la lista no cambió, se reutiliza la estimación de las fotos (sin otra llamada);
+7. Si la lista no cambió, se reutiliza la estimación de las fotos (sin otra llamada);
    si cambió, `GeminiClient.analyzeFoods()` recalcula solo con texto.
-7. `MainActivity.applyFood()` guarda el día en `SharedPreferences` y lo espeja en la nube.
+   Si el usuario cancela la revisión (o el recálculo falla), se borra la foto copiada
+   para no dejar archivos huérfanos en `filesDir/meals/`.
+8. `MainActivity.applyFood()` guarda el día con `data.DayRepository` y lo espeja en la nube.
 
 ## Datos locales (SharedPreferences `calfree`)
 
@@ -62,14 +74,12 @@ com.jhon1.calfree
 | `log_<uid>_<fecha>` | Comidas del día (JSON) |
 | `upd_log_<uid>_<fecha>` | Marca de última subida a la nube |
 
-## Próximos pasos sugeridos (refactor incremental)
+## Próximos pasos sugeridos
 
-1. **`data/DayRepository`**: centralizar `logKey`, carga/guardado del día y el push.
-   Hoy `MainActivity` sigue leyendo `prefs` directo en varios lugares.
-2. **`ui/PhotoSheet` y `ui/ReviewSheet`**: mover los diálogos fuera de `MainActivity`
-   con callbacks (`onAnalyze`, `onCalculate`). Baja ~250 líneas de la Activity.
-3. **`ui/HomeView`**: separar el render (hero, anillos, tarjetas) de la Activity.
-4. **Tests**: `Goals.compute()` y `GeminiClient.parse()` son puros y fáciles de testear.
+1. **`ui/HomeView`**: separar el render del hero, anillos y tarjetas de `MainActivity`.
+2. **Tests**: `Goals.compute()` y `GeminiClient.parse()` son puros y fáciles de testear.
+3. **Reglas de Firestore**: publicarlas para activar el espejo en la nube
+   (hoy el log muestra `PERMISSION_DENIED` y la app sigue funcionando en local).
 
 ## Build
 
@@ -78,3 +88,5 @@ JAVA_HOME="C:\Program Files\Java\jdk-21"
 ANDROID_HOME="C:\Users\jhon1\AppData\Local\Android\Sdk"
 gradle-8.9/bin/gradle.bat -p C:\Users\jhon1\projects\CalFree assembleDebug
 ```
+
+O con el wrapper incluido en el repo: `gradlew assembleDebug`.

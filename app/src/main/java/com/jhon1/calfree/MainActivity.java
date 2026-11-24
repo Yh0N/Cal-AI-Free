@@ -3,9 +3,12 @@ package com.jhon1.calfree;
 import com.jhon1.calfree.ai.GeminiClient;
 import com.jhon1.calfree.data.Accounts;
 import com.jhon1.calfree.data.Cloud;
+import com.jhon1.calfree.data.DayRepository;
 import com.jhon1.calfree.data.Goals;
 import com.jhon1.calfree.model.Food;
 import com.jhon1.calfree.model.Ingredient;
+import com.jhon1.calfree.ui.PhotoSheet;
+import com.jhon1.calfree.ui.ReviewSheet;
 import com.jhon1.calfree.util.Images;
 
 
@@ -15,24 +18,19 @@ import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.text.InputType;
-import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -40,7 +38,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ViewFlipper;
@@ -48,22 +45,13 @@ import android.widget.ViewFlipper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -175,10 +163,8 @@ public class MainActivity extends Activity {
     private float swipeDownX;
     private float swipeDownY;
     private boolean swipeConsumed;
-    private final List<Uri> pendingPhotos = new ArrayList<>();
-    private boolean photoOriginCamera;
-    private Dialog photosDialog;
-    private Dialog reviewDialog;
+    private DayRepository days;
+    private PhotoSheet photoSheet;
     private TextView fiberTarget;
     private TextView sugarTarget;
     private TextView sodiumTarget;
@@ -214,6 +200,23 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
+        days = new DayRepository(this, userId);
+        photoSheet = new PhotoSheet(this, new PhotoSheet.Listener() {
+            @Override
+            public void onCameraRequested() {
+                takePhoto();
+            }
+
+            @Override
+            public void onGalleryRequested() {
+                openGallery();
+            }
+
+            @Override
+            public void onAnalyze(List<Uri> photos) {
+                analyze(photos);
+            }
+        });
 
         setContentView(R.layout.activity_main);
 
@@ -362,20 +365,8 @@ public class MainActivity extends Activity {
         renderNumbers(totals());
     }
 
-    private String logKey(Calendar day) {
-        return Accounts.logKey(userId, day);
-    }
-
-    private String logKey() {
-        return logKey(Calendar.getInstance());
-    }
-
     private void loadDay() {
-        meals = new JSONArray();
-        try {
-            meals = new JSONArray(prefs.getString(logKey(), "[]"));
-        } catch (Exception ignored) {
-        }
+        meals = days.loadToday();
         renderAll();
         notesTitle.setText("Análisis");
         notesText.setText("Tocá el botón + y sacá una foto: te digo las calorías, los macros y los ingredientes al instante.");
@@ -383,12 +374,7 @@ public class MainActivity extends Activity {
     }
 
     private void saveDay() {
-        prefs.edit().putString(logKey(), meals.toString()).apply();
-        String key = logKey();
-        String prefix = "log_" + userId + "_";
-        if (key.startsWith(prefix)) {
-            Cloud.push(this, userId, key.substring(prefix.length()), meals);
-        }
+        days.save(meals);
     }
 
     private double[] totals() {
@@ -567,11 +553,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean hasMeals(Calendar day) {
-        try {
-            return new JSONArray(prefs.getString(logKey(day), "[]")).length() > 0;
-        } catch (Exception e) {
-            return false;
-        }
+        return days.hasMeals(day);
     }
 
     private void renderMeals() {
@@ -712,6 +694,7 @@ public class MainActivity extends Activity {
                         notesText.setText("Tocá el botón + y sacá una foto: te digo las calorías, "
                                 + "los macros y los ingredientes al instante.");
                         notesCard.setVisibility(View.GONE);
+                        statusText.setText("");
                     }
                     toast("Comida eliminada");
                 })
@@ -760,12 +743,8 @@ public class MainActivity extends Activity {
             if (isToday) {
                 circle.setBackgroundResource(R.drawable.circle_white);
             } else {
-                double kcal = dayKcal(day);
-                int len = 0;
-                try {
-                    len = new JSONArray(prefs.getString(logKey(day), "[]")).length();
-                } catch (Exception ignored) {
-                }
+                double kcal = days.kcal(day);
+                int len = days.load(day).length();
                 if (len == 0) {
                     circle.setBackgroundResource(R.drawable.circle_dashed);
                 } else if (kcal - goalKcal <= 100) {
@@ -791,21 +770,6 @@ public class MainActivity extends Activity {
 
             strip.addView(cell);
         }
-    }
-
-    private double dayKcal(Calendar day) {
-        double kcal = 0;
-        try {
-            JSONArray dayMeals = new JSONArray(prefs.getString(logKey(day), "[]"));
-            for (int i = 0; i < dayMeals.length(); i++) {
-                JSONObject meal = dayMeals.optJSONObject(i);
-                if (meal != null) {
-                    kcal += meal.optDouble("kcal", 0);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return kcal;
     }
 
     private void buildDots() {
@@ -1021,8 +985,8 @@ public class MainActivity extends Activity {
                 : "En CalFree desde el " + new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
                         .format(new Date(created)));
         profileStreak.setText(String.valueOf(computeStreak()));
-        profileDays.setText(String.valueOf(countDays()));
-        profileMeals.setText(String.valueOf(countMeals()));
+        profileDays.setText(String.valueOf(days.countDays()));
+        profileMeals.setText(String.valueOf(days.countMeals()));
 
         goalKcalText.setText((int) goalKcal + " kcal");
         goalMacrosText.setText("Proteína " + (int) goalProtein + " g · Carbos "
@@ -1308,38 +1272,6 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private int countDays() {
-        String prefix = "log_" + userId + "_";
-        int count = 0;
-        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-            if (!entry.getKey().startsWith(prefix) || !(entry.getValue() instanceof String)) {
-                continue;
-            }
-            try {
-                if (new JSONArray((String) entry.getValue()).length() > 0) {
-                    count++;
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return count;
-    }
-
-    private int countMeals() {
-        String prefix = "log_" + userId + "_";
-        int count = 0;
-        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-            if (!entry.getKey().startsWith(prefix) || !(entry.getValue() instanceof String)) {
-                continue;
-            }
-            try {
-                count += new JSONArray((String) entry.getValue()).length();
-            } catch (Exception ignored) {
-            }
-        }
-        return count;
-    }
-
     private void refreshProgress() {
         progressBars.removeAllViews();
         String[] letters = { "D", "L", "M", "M", "J", "V", "S" };
@@ -1354,11 +1286,7 @@ public class MainActivity extends Activity {
             Calendar day = Calendar.getInstance();
             day.add(Calendar.DAY_OF_MONTH, i - offset);
 
-            JSONArray dayMeals = new JSONArray();
-            try {
-                dayMeals = new JSONArray(prefs.getString(logKey(day), "[]"));
-            } catch (Exception ignored) {
-            }
+            JSONArray dayMeals = days.load(day);
 
             double kcal = 0;
             for (int j = 0; j < dayMeals.length(); j++) {
@@ -1401,12 +1329,8 @@ public class MainActivity extends Activity {
             Calendar day = Calendar.getInstance();
             day.add(Calendar.DAY_OF_MONTH, i - offset);
 
-            JSONArray dayMeals = new JSONArray();
-            try {
-                dayMeals = new JSONArray(prefs.getString(logKey(day), "[]"));
-            } catch (Exception ignored) {
-            }
-            double kcal = dayKcal(day);
+            JSONArray dayMeals = days.load(day);
+            double kcal = days.kcal(day);
 
             int dotColor;
             if (dayMeals.length() == 0) {
@@ -1492,6 +1416,7 @@ public class MainActivity extends Activity {
                     notesTitle.setText("Análisis");
                     notesText.setText("Tocá el botón + y sacá una foto: te digo las calorías, los macros y los ingredientes al instante.");
                     notesCard.setVisibility(View.GONE);
+                    statusText.setText("");
                     refreshProfile();
                     toast("Día reiniciado");
                 })
@@ -1554,152 +1479,8 @@ public class MainActivity extends Activity {
         startActivityForResult(new Intent(this, CameraActivity.class), REQ_CAMERA);
     }
 
-    private void addPhotos(List<Uri> uris) {
-        int dropped = 0;
-        for (Uri uri : uris) {
-            if (uri == null) {
-                continue;
-            }
-            if (pendingPhotos.size() >= 3) {
-                dropped++;
-                continue;
-            }
-            if (!pendingPhotos.contains(uri)) {
-                pendingPhotos.add(uri);
-            }
-        }
-        if (dropped > 0) {
-            toast("Máximo 3 fotos por comida");
-        }
-        if (pendingPhotos.isEmpty()) {
-            toast("No se recibió ninguna imagen");
-            return;
-        }
-        showPhotoSheet();
-    }
-
-    /** Hoja con las fotos elegidas: agregar otra (máx. 3) o analizar. */
-    private void showPhotoSheet() {
-        if (photosDialog != null && photosDialog.isShowing()) {
-            photosDialog.dismiss();
-        }
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_photos);
-        photosDialog = dialog;
-
-        int[] thumbs = { R.id.photoThumb1, R.id.photoThumb2, R.id.photoThumb3 };
-        int[] plus = { R.id.photoPlus1, R.id.photoPlus2, R.id.photoPlus3 };
-        int[] remove = { R.id.photoRemove1, R.id.photoRemove2, R.id.photoRemove3 };
-        for (int i = 0; i < thumbs.length; i++) {
-            ImageView thumb = dialog.findViewById(thumbs[i]);
-            View plusView = dialog.findViewById(plus[i]);
-            View removeView = dialog.findViewById(remove[i]);
-            if (i < pendingPhotos.size()) {
-                Bitmap bmp = Images.thumb(getContentResolver(), pendingPhotos.get(i));
-                if (bmp != null) {
-                    thumb.setImageBitmap(bmp);
-                    thumb.setVisibility(View.VISIBLE);
-                    plusView.setVisibility(View.GONE);
-                }
-                removeView.setVisibility(View.VISIBLE);
-                final int index = i;
-                removeView.setOnClickListener(v -> {
-                    if (index < pendingPhotos.size()) {
-                        pendingPhotos.remove(index);
-                        showPhotoSheet();
-                    }
-                });
-            } else {
-                thumb.setImageBitmap(null);
-                thumb.setVisibility(View.GONE);
-                plusView.setVisibility(View.VISIBLE);
-                removeView.setVisibility(View.GONE);
-            }
-        }
-
-        final int count = pendingPhotos.size();
-        final boolean full = count >= 3;
-        TextView title = dialog.findViewById(R.id.photosTitle);
-        TextView sub = dialog.findViewById(R.id.photosSub);
-        if (photoOriginCamera && count > 0) {
-            title.setText(count == 1
-                    ? "Foto tomada. ¿Agregar otra?"
-                    : "Fotos tomadas (" + count + "/3)");
-            sub.setText(full
-                    ? "Máximo 3 fotos. Ya podés analizar la comida."
-                    : "Podés sumar hasta 3 fotos de la misma comida desde la cámara o la galería.");
-        } else {
-            title.setText("Fotos de la comida (" + count + "/3)");
-            sub.setText(full
-                    ? "Máximo 3 fotos. Ya podés analizar la comida."
-                    : "Hasta 3 fotos: la app las analiza juntas para estimar mejor.");
-        }
-
-        View camera = dialog.findViewById(R.id.addCamera);
-        View gallery = dialog.findViewById(R.id.addGallery);
-        camera.setAlpha(full ? 0.35f : 1f);
-        gallery.setAlpha(full ? 0.35f : 1f);
-        camera.setOnClickListener(v -> {
-            if (!full) {
-                dialog.dismiss();
-                takePhoto();
-            }
-        });
-        gallery.setOnClickListener(v -> {
-            if (!full) {
-                dialog.dismiss();
-                openGallery();
-            }
-        });
-
-        TextView analyze = dialog.findViewById(R.id.analyzeButton);
-        analyze.setText(count == 1 ? "Analizar la foto" : "Analizar " + count + " fotos");
-        analyze.setAlpha(count == 0 ? 0.4f : 1f);
-        analyze.setOnClickListener(v -> {
-            if (pendingPhotos.isEmpty()) {
-                return;
-            }
-            List<Uri> photos = new ArrayList<>(pendingPhotos);
-            pendingPhotos.clear();
-            photoOriginCamera = false;
-            dialog.dismiss();
-            analyze(photos);
-        });
-
-        dialog.findViewById(R.id.cancelPhotos).setOnClickListener(v -> {
-            pendingPhotos.clear();
-            photoOriginCamera = false;
-            dialog.dismiss();
-        });
-
-        styleSheet(dialog);
-        dialog.show();
-    }
-
-    /** Estilo de hoja inferior con fondo oscuro, igual que el diálogo de agregar. */
-    private void styleSheet(Dialog dialog) {
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            WindowManager.LayoutParams params = window.getAttributes();
-            params.dimAmount = 0.7f;
-            window.setAttributes(params);
-            window.setGravity(Gravity.BOTTOM);
-        }
-        dialog.setOnShowListener(d -> {
-            Window shown = dialog.getWindow();
-            if (shown != null) {
-                shown.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
-                        WindowManager.LayoutParams.WRAP_CONTENT);
-            }
-        });
-    }
-
     private void openGallery() {
-        photoOriginCamera = false;
+        photoSheet.setFromCamera(false);
         Intent intent;
         if (Build.VERSION.SDK_INT >= 33) {
             intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
@@ -1739,19 +1520,20 @@ public class MainActivity extends Activity {
         }
         if (resultCode != RESULT_OK) {
             if ((requestCode == REQ_CAMERA || requestCode == REQ_GALLERY)
-                    && !pendingPhotos.isEmpty()) {
-                showPhotoSheet();
+                    && !photoSheet.isEmpty()) {
+                photoSheet.show();
             }
             return;
         }
         if (requestCode == REQ_CAMERA && data != null) {
-            photoOriginCamera = true;
+            photoSheet.setFromCamera(true);
             String path = data.getStringExtra(CameraActivity.EXTRA_PATH);
             if (path != null) {
-                addPhotos(Collections.singletonList(Uri.fromFile(new File(path))));
+                photoSheet.add(Uri.fromFile(new File(path)));
                 return;
             }
         } else if (requestCode == REQ_GALLERY && data != null) {
+            photoSheet.setFromCamera(false);
             List<Uri> picked = new ArrayList<>();
             android.content.ClipData clip = data.getClipData();
             if (clip != null) {
@@ -1764,11 +1546,11 @@ public class MainActivity extends Activity {
             } else if (data.getData() != null) {
                 picked.add(data.getData());
             }
-            addPhotos(picked);
+            photoSheet.addAll(picked);
             return;
         }
-        if (!pendingPhotos.isEmpty()) {
-            showPhotoSheet();
+        if (!photoSheet.isEmpty()) {
+            photoSheet.show();
         } else {
             toast("No se recibió ninguna imagen");
         }
@@ -1832,147 +1614,31 @@ public class MainActivity extends Activity {
             only.grams = (int) Math.round(food.portion);
             food.ingredients.add(only);
         }
+        ReviewSheet sheet = new ReviewSheet(this, food, new ReviewSheet.Listener() {
+            @Override
+            public void onApply(Food result) {
+                applyFood(result);
+            }
 
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_review);
-        reviewDialog = dialog;
+            @Override
+            public void onRecalculate(List<String> foods, String photoPath) {
+                recalculate(foods, photoPath);
+            }
 
-        LinearLayout items = dialog.findViewById(R.id.reviewItems);
-        ScrollView scroll = dialog.findViewById(R.id.reviewScroll);
-        TextView sub = dialog.findViewById(R.id.reviewSub);
-        sub.setText(food.ingredients.size() + " alimento(s) detectados. Cambiá la descripción "
-                + "(por ejemplo \"carne sudada\" por \"carne asada\") o agregá lo que falte.");
-
-        for (Ingredient ingredient : food.ingredients) {
-            items.addView(reviewRow(items, ingredient.name, ingredient.grams));
-        }
-        Log.i("CalFree", "review size=" + food.ingredients.size() + " rows=" + items.getChildCount());
-
-        // Altura máxima para que el botón de calcular quede siempre visible.
-        scroll.post(() -> {
-            int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.42f);
-            if (scroll.getHeight() > max) {
-                ViewGroup.LayoutParams lp = scroll.getLayoutParams();
-                lp.height = max;
-                scroll.setLayoutParams(lp);
+            @Override
+            public void onCancel() {
+                // Se cerró la revisión: la foto ya no se va a usar.
+                Images.deleteFile(food.photoPath);
             }
         });
-
-        dialog.findViewById(R.id.addFoodRow).setOnClickListener(v -> {
-            Log.i("CalFree", "addFoodRow tapped");
-            items.addView(reviewRow(items, "", 0));
-        });
-
-        dialog.findViewById(R.id.calcButton).setOnClickListener(v -> {
-            List<String> foods = new ArrayList<>();
-            boolean changed = false;
-            for (int i = 0; i < items.getChildCount(); i++) {
-                View row = items.getChildAt(i);
-                EditText name = row.findViewWithTag("name");
-                EditText grams = row.findViewWithTag("grams");
-                String text = name == null ? "" : name.getText().toString().trim();
-                String gramText = grams == null ? "" : grams.getText().toString().trim();
-                if (text.isEmpty()) {
-                    continue;
-                }
-                int value = 0;
-                try {
-                    value = gramText.isEmpty() ? 0 : Integer.parseInt(gramText);
-                } catch (Exception ignored) {
-                }
-                if (i < food.ingredients.size()) {
-                    Ingredient original = food.ingredients.get(i);
-                    if (!original.name.equalsIgnoreCase(text) || original.grams != value) {
-                        changed = true;
-                    }
-                } else {
-                    changed = true;
-                }
-                foods.add(value > 0 ? text + " (" + value + " g)" : text);
-            }
-            if (foods.isEmpty()) {
-                toast("Agregá al menos un alimento");
-                return;
-            }
-            if (!changed && foods.size() == food.ingredients.size()) {
-                // Nada cambió: usamos la estimación de las fotos, sin otra llamada.
-                dialog.dismiss();
-                applyFood(food);
-            } else {
-                dialog.dismiss();
-                recalculate(foods, food.photoPath);
-            }
-        });
-
-        dialog.findViewById(R.id.cancelReview).setOnClickListener(v -> dialog.dismiss());
-
-        styleSheet(dialog);
-        dialog.show();
+        sheet.show();
     }
-
-    /** Fila de la hoja de revisión: número, descripción y gramos. */
-    private View reviewRow(LinearLayout parent, String name, int grams) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowParams.topMargin = dp(8);
-        row.setLayoutParams(rowParams);
-
-        TextView number = new TextView(this);
-        number.setText(String.valueOf(parent.getChildCount() + 1));
-        number.setTextColor(color(R.color.energy));
-        number.setTextSize(12f);
-        number.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        number.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams numberParams = new LinearLayout.LayoutParams(dp(22), dp(22));
-        numberParams.setMarginEnd(dp(8));
-        number.setLayoutParams(numberParams);
-        number.setBackgroundResource(R.drawable.card);
-        row.addView(number);
-
-        EditText field = new EditText(this);
-        field.setTag("name");
-        field.setText(name);
-        field.setHint("Alimento");
-        field.setTextColor(color(R.color.textPrimary));
-        field.setHintTextColor(color(R.color.textDim));
-        field.setTextSize(13f);
-        field.setSingleLine(true);
-        field.setBackgroundResource(R.drawable.card);
-        field.setPadding(dp(10), dp(9), dp(10), dp(9));
-        LinearLayout.LayoutParams fieldParams = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        field.setLayoutParams(fieldParams);
-        row.addView(field);
-
-        EditText gram = new EditText(this);
-        gram.setTag("grams");
-        gram.setInputType(InputType.TYPE_CLASS_NUMBER);
-        gram.setText(grams > 0 ? String.valueOf(grams) : "");
-        gram.setHint("g");
-        gram.setTextColor(color(R.color.textPrimary));
-        gram.setHintTextColor(color(R.color.textDim));
-        gram.setTextSize(13f);
-        gram.setGravity(Gravity.CENTER);
-        gram.setSingleLine(true);
-        gram.setBackgroundResource(R.drawable.card);
-        gram.setPadding(dp(6), dp(9), dp(6), dp(9));
-        LinearLayout.LayoutParams gramParams = new LinearLayout.LayoutParams(dp(58),
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        gramParams.setMarginStart(dp(8));
-        gram.setLayoutParams(gramParams);
-        row.addView(gram);
-
-        return row;
-    }
-
     /** Recalcula con la lista editada (sin fotos) usando el mismo esquema. */
     private void recalculate(List<String> foods, String photoPath) {
         String key = resolveKey();
         if (key.isEmpty()) {
+            // Sin resultado la foto no se va a asociar a ninguna comida.
+            Images.deleteFile(photoPath);
             toast("Falta la API key");
             return;
         }
@@ -1995,6 +1661,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> applyFood(food));
             } catch (Exception e) {
                 Log.e("CalFree", "Error al recalcular", e);
+                Images.deleteFile(photoPath);
                 runOnUiThread(() -> {
                     notesTitle.setText("Error");
                     notesText.setText(describe(e));
