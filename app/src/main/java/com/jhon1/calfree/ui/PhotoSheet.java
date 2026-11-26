@@ -48,6 +48,11 @@ public final class PhotoSheet {
         return photos.isEmpty();
     }
 
+    /** Cuántas fotos hay elegidas ahora. */
+    public int count() {
+        return photos.size();
+    }
+
     public void clear() {
         photos.clear();
         fromCamera = false;

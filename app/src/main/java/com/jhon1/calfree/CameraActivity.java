@@ -39,6 +39,8 @@ import java.util.List;
 public class CameraActivity extends Activity implements TextureView.SurfaceTextureListener {
 
     public static final String EXTRA_PATH = "path";
+    /** Fotos que ya estaban elegidas antes de abrir la cámara. */
+    public static final String EXTRA_COUNT = "count";
 
     private static final String TAG = "CalFreeCam";
     private static final int REQ_PERMISSION = 10;
@@ -73,6 +75,10 @@ public class CameraActivity extends Activity implements TextureView.SurfaceTextu
         textureView.setSurfaceTextureListener(this);
         shutter.setOnClickListener(v -> takePicture());
         findViewById(R.id.close).setOnClickListener(v -> finish());
+
+        TextView counter = findViewById(R.id.camCount);
+        int already = getIntent().getIntExtra(EXTRA_COUNT, 0);
+        counter.setText(Math.min(already + 1, 3) + "/3");
         flipButton.setOnClickListener(v -> {
             if (!flipAvailable) {
                 return;

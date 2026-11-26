@@ -7,7 +7,9 @@ import com.jhon1.calfree.data.DayRepository;
 import com.jhon1.calfree.data.Goals;
 import com.jhon1.calfree.model.Food;
 import com.jhon1.calfree.model.Ingredient;
+import com.jhon1.calfree.ui.MealSheet;
 import com.jhon1.calfree.ui.PhotoSheet;
+import com.jhon1.calfree.ui.ProgressRingView;
 import com.jhon1.calfree.ui.ReviewSheet;
 import com.jhon1.calfree.util.Images;
 
@@ -24,6 +26,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.InputType;
 import android.util.Log;
@@ -31,6 +35,7 @@ import android.view.Gravity;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -131,6 +136,14 @@ public class MainActivity extends Activity {
     private TextView profileMeals;
     private View recentEmpty;
     private LinearLayout mealList;
+    private View processingRow;
+    private ProgressRingView processingRing;
+    private TextView processingPct;
+    private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private Runnable progressTick;
+    private float processingProgress;
+    /** Índice de la comida que se está corrigiendo, o -1 si es una nueva. */
+    private int correctingIndex = -1;
     private ViewFlipper pager;
     private LinearLayout dots;
     private ProgressBar healthBar;
@@ -558,7 +571,7 @@ public class MainActivity extends Activity {
 
     private void renderMeals() {
         mealList.removeAllViews();
-        boolean empty = meals.length() == 0;
+        boolean empty = meals.length() == 0 && processingRow == null;
         recentEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
         mealList.setVisibility(empty ? View.GONE : View.VISIBLE);
 
@@ -568,6 +581,163 @@ public class MainActivity extends Activity {
                 mealList.addView(buildMealRow(meal, i));
             }
         }
+        if (processingRow != null) {
+            mealList.addView(processingRow, 0);
+        }
+    }
+
+    /**
+     * Muestra arriba de la lista la foto en proceso con anillo de progreso,
+     * como "Separando ingredientes…", mientras Gemini analiza.
+     */
+    private void startProcessing(Bitmap thumb) {
+        stopProgressTicks();
+        if (processingRow != null) {
+            ViewGroup parent = (ViewGroup) processingRow.getParent();
+            if (parent != null) {
+                parent.removeView(processingRow);
+            }
+        }
+        processingRow = buildProcessingRow(thumb);
+        mealList.addView(processingRow, 0);
+        mealList.setVisibility(View.VISIBLE);
+        recentEmpty.setVisibility(View.GONE);
+        animateProgress();
+    }
+
+    private void animateProgress() {
+        processingProgress = 6f;
+        applyProgress();
+        progressTick = new Runnable() {
+            @Override
+            public void run() {
+                processingProgress += Math.max(1f, (92f - processingProgress) * 0.07f);
+                if (processingProgress > 92f) {
+                    processingProgress = 92f;
+                }
+                applyProgress();
+                if (processingRow != null && processingProgress < 92f) {
+                    progressHandler.postDelayed(this, 300);
+                }
+            }
+        };
+        progressHandler.postDelayed(progressTick, 300);
+    }
+
+    private void applyProgress() {
+        if (processingRing != null) {
+            processingRing.setProgress(processingProgress / 100f);
+        }
+        if (processingPct != null) {
+            processingPct.setText(Math.round(processingProgress) + "%");
+        }
+    }
+
+    private void stopProgressTicks() {
+        if (progressTick != null) {
+            progressHandler.removeCallbacks(progressTick);
+            progressTick = null;
+        }
+    }
+
+    /** Cierra la tarjeta de progreso cuando llega el resultado. */
+    private void finishProcessing() {
+        stopProgressTicks();
+        final View row = processingRow;
+        if (row == null) {
+            return;
+        }
+        processingProgress = 100f;
+        applyProgress();
+        progressHandler.postDelayed(() -> {
+            ViewGroup parent = (ViewGroup) row.getParent();
+            if (parent != null) {
+                parent.removeView(row);
+            }
+            if (processingRow == row) {
+                processingRow = null;
+                processingRing = null;
+                processingPct = null;
+            }
+            if (meals.length() == 0) {
+                recentEmpty.setVisibility(View.VISIBLE);
+                mealList.setVisibility(View.GONE);
+            }
+        }, 400);
+    }
+
+    private View buildProcessingRow(Bitmap thumb) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.card_inner);
+        row.setPadding(dp(12), dp(11), dp(12), dp(11));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = dp(6);
+        row.setLayoutParams(rowParams);
+
+        FrameLayout photoBox = new FrameLayout(this);
+        photoBox.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+        photoBox.setBackgroundResource(R.drawable.bg_photo_thumb);
+        photoBox.setClipToOutline(true);
+
+        if (thumb != null) {
+            ImageView image = new ImageView(this);
+            image.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(thumb);
+            photoBox.addView(image);
+        }
+
+        View scrim = new View(this);
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        scrim.setBackgroundColor(Color.parseColor("#66000000"));
+        photoBox.addView(scrim);
+
+        processingRing = new ProgressRingView(this);
+        processingRing.setLayoutParams(new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+        photoBox.addView(processingRing);
+
+        processingPct = new TextView(this);
+        processingPct.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        processingPct.setTextColor(Color.WHITE);
+        processingPct.setTextSize(9f);
+        processingPct.setTypeface(Typeface.DEFAULT_BOLD);
+        processingPct.setText("0%");
+        photoBox.addView(processingPct);
+
+        row.addView(photoBox);
+
+        LinearLayout column = new LinearLayout(this);
+        LinearLayout.LayoutParams columnParams =
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        columnParams.leftMargin = dp(12);
+        column.setLayoutParams(columnParams);
+        column.setOrientation(LinearLayout.VERTICAL);
+        row.addView(column);
+
+        TextView title = new TextView(this);
+        title.setText("Separando ingredientes…");
+        title.setTextColor(color(R.color.textPrimary));
+        title.setTextSize(14f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        column.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Te avisamos acá apenas esté lista");
+        sub.setTextColor(color(R.color.textMuted));
+        sub.setTextSize(11f);
+        sub.setPadding(0, dp(3), 0, 0);
+        column.addView(sub);
+
+        return row;
     }
 
     private View buildMealRow(JSONObject meal, int index) {
@@ -665,12 +835,61 @@ public class MainActivity extends Activity {
         trash.setOnClickListener(v -> confirmDelete(meal, index));
         row.addView(trash);
 
+        row.setOnClickListener(v -> showMealDetail(meal, index));
+
         row.setOnLongClickListener(v -> {
             confirmDelete(meal, index);
             return true;
         });
 
         return row;
+    }
+
+    /** Detalle de una comida guardada, con atajo para corregir el resultado. */
+    private void showMealDetail(JSONObject meal, int index) {
+        MealSheet sheet = new MealSheet(this, meal, goalKcal, goalProtein, goalFiber,
+                goalSugar, goalSodium, () -> correctMeal(meal, index));
+        sheet.show();
+    }
+
+    /** Vuelve a abrir la revisión con los datos de una comida ya guardada. */
+    private void correctMeal(JSONObject meal, int index) {
+        Food food = new Food();
+        food.name = meal.optString("name", "Comida");
+        food.portion = meal.optDouble("portion", 0);
+        food.kcal = meal.optDouble("kcal", 0);
+        food.protein = meal.optDouble("protein", 0);
+        food.carbs = meal.optDouble("carbs", 0);
+        food.fats = meal.optDouble("fats", 0);
+        food.fiber = meal.optDouble("fiber", 0);
+        food.sugar = meal.optDouble("sugar", 0);
+        food.sodium = meal.optDouble("sodium", 0);
+        food.confidence = meal.optString("confidence", "");
+        food.photoPath = meal.optString("photo", "");
+
+        JSONArray ingredients = meal.optJSONArray("ingredients");
+        if (ingredients != null) {
+            for (int i = 0; i < ingredients.length(); i++) {
+                JSONObject item = ingredients.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                Ingredient ingredient = new Ingredient();
+                ingredient.name = item.optString("name", "Alimento");
+                ingredient.grams = item.optInt("grams", 0);
+                ingredient.kcal = item.optDouble("calories", 0);
+                food.ingredients.add(ingredient);
+            }
+        }
+        JSONArray assumptions = meal.optJSONArray("assumptions");
+        if (assumptions != null) {
+            for (int i = 0; i < assumptions.length(); i++) {
+                food.assumptions.add(assumptions.optString(i, ""));
+            }
+        }
+
+        correctingIndex = index;
+        showReview(food);
     }
 
     private void confirmDelete(JSONObject meal, int index) {
@@ -1476,7 +1695,9 @@ public class MainActivity extends Activity {
     }
 
     private void takePhoto() {
-        startActivityForResult(new Intent(this, CameraActivity.class), REQ_CAMERA);
+        Intent intent = new Intent(this, CameraActivity.class);
+        intent.putExtra(CameraActivity.EXTRA_COUNT, photoSheet.count());
+        startActivityForResult(intent, REQ_CAMERA);
     }
 
     private void openGallery() {
@@ -1567,6 +1788,7 @@ public class MainActivity extends Activity {
             return;
         }
 
+        correctingIndex = -1;
         applyPageAnimation(false);
         pager.setDisplayedChild(0);
         updateDots(0);
@@ -1580,6 +1802,8 @@ public class MainActivity extends Activity {
         final String apiKey = key;
         final String modelName = model();
         final List<Uri> shots = new ArrayList<>(photos);
+
+        startProcessing(Images.thumb(getContentResolver(), shots.get(0)));
 
         executor.execute(() -> {
             try {
@@ -1598,6 +1822,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 Log.e("CalFree", "Error al analizar", e);
                 runOnUiThread(() -> {
+                    finishProcessing();
                     notesTitle.setText("Error");
                     notesText.setText(describe(e));
                     statusText.setText("Sin resultado");
@@ -1608,6 +1833,7 @@ public class MainActivity extends Activity {
 
     /** Lista enumerada de alimentos detectados, editable antes de calcular. */
     private void showReview(Food food) {
+        finishProcessing();
         if (food.ingredients.isEmpty() && food.portion > 0) {
             Ingredient only = new Ingredient();
             only.name = food.name;
@@ -1627,18 +1853,25 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCancel() {
-                // Se cerró la revisión: la foto ya no se va a usar.
-                Images.deleteFile(food.photoPath);
+                // Solo se borra la foto si era una comida nueva; al corregir se conserva.
+                if (correctingIndex < 0) {
+                    Images.deleteFile(food.photoPath);
+                }
+                correctingIndex = -1;
             }
         });
         sheet.show();
     }
     /** Recalcula con la lista editada (sin fotos) usando el mismo esquema. */
     private void recalculate(List<String> foods, String photoPath) {
+        final boolean wasCorrecting = correctingIndex >= 0;
         String key = resolveKey();
         if (key.isEmpty()) {
             // Sin resultado la foto no se va a asociar a ninguna comida.
-            Images.deleteFile(photoPath);
+            if (!wasCorrecting) {
+                Images.deleteFile(photoPath);
+            }
+            correctingIndex = -1;
             toast("Falta la API key");
             return;
         }
@@ -1661,8 +1894,11 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> applyFood(food));
             } catch (Exception e) {
                 Log.e("CalFree", "Error al recalcular", e);
-                Images.deleteFile(photoPath);
+                if (!wasCorrecting) {
+                    Images.deleteFile(photoPath);
+                }
                 runOnUiThread(() -> {
+                    correctingIndex = -1;
                     notesTitle.setText("Error");
                     notesText.setText(describe(e));
                     statusText.setText("Sin resultado");
@@ -1700,7 +1936,15 @@ public class MainActivity extends Activity {
             meal.put("ingredients", ingredients);
         } catch (Exception ignored) {
         }
-        meals.put(meal);
+        try {
+            if (correctingIndex >= 0 && correctingIndex < meals.length()) {
+                meals.put(correctingIndex, meal);
+            } else {
+                meals.put(meal);
+            }
+        } catch (Exception ignored) {
+        }
+        correctingIndex = -1;
         saveDay();
         renderAll();
 

@@ -20,7 +20,8 @@ com.jhon1.calfree
 │
 ├── model/
 │   ├── Food.java               Resultado del análisis (totales, alimentos y foto)
-│   └── Ingredient.java         Un alimento con gramos y calorías
+│   ├── Ingredient.java         Un alimento con gramos y calorías
+│   └── HealthScore.java        Puntuación de salud de una comida (0 a 10)
 │
 ├── data/
 │   ├── Accounts.java           Cuentas locales y sesión (SharedPreferences)
@@ -31,6 +32,8 @@ com.jhon1.calfree
 ├── ui/
 │   ├── PhotoSheet.java         Hoja de 1 a 3 fotos: cámara, galería, X y analizar
 │   ├── ReviewSheet.java        Lista editable de alimentos antes de calcular
+│   ├── MealSheet.java          Detalle de una comida guardada: macros, salud, ingredientes
+│   ├── ProgressRingView.java   Anillo de progreso de la tarjeta "Separando ingredientes…"
 │   └── Sheets.java             Estilo común de hojas inferiores y helper de dp
 │
 └── util/
@@ -49,20 +52,26 @@ com.jhon1.calfree
 ## Flujo de una comida
 
 1. `MainActivity` pide cámara/galería y se la pasa a `ui.PhotoSheet`.
+   La cámara muestra un marco de escaneo y el contador `n/3`.
 2. `PhotoSheet` acumula hasta 3 fotos, permite quitarlas con la X, sumar otra
    desde cámara/galería o analizar. Al volver de la cámara muestra
    "Foto tomada. ¿Agregar otra?".
-3. `util.Images.encode()` convierte cada foto a base64 (máx. 1200 px, rotación aplicada).
-4. `ai.GeminiClient.analyzePhotos()` llama a Gemini y devuelve un `model.Food`.
-5. `MainActivity` guarda la primera foto en `filesDir/meals/` y la asocia al `Food`.
-6. `ui.ReviewSheet` enumera `Food.ingredients` y permite editar descripción/gramos
+3. Mientras Gemini analiza, "Recientemente registrado" muestra la foto con un anillo
+   de progreso (`ui.ProgressRingView`) y el texto "Separando ingredientes…".
+4. `util.Images.encode()` convierte cada foto a base64 (máx. 1200 px, rotación aplicada).
+5. `ai.GeminiClient.analyzePhotos()` llama a Gemini y devuelve un `model.Food`.
+6. `MainActivity` guarda la primera foto en `filesDir/meals/` y la asocia al `Food`.
+7. `ui.ReviewSheet` enumera `Food.ingredients` y permite editar descripción/gramos
    y agregar alimentos olvidados.
-7. Si la lista no cambió, se reutiliza la estimación de las fotos (sin otra llamada);
+8. Si la lista no cambió, se reutiliza la estimación de las fotos (sin otra llamada);
    si cambió, `GeminiClient.analyzeFoods()` recalcula solo con texto.
    Si el usuario cancela la revisión (o el recálculo falla), se borra la foto copiada
    para no dejar archivos huérfanos en `filesDir/meals/`.
-8. `MainActivity.applyFood()` guarda el día con `data.DayRepository` y lo espeja en la nube.
-
+9. `MainActivity.applyFood()` guarda el día con `data.DayRepository` y lo espeja en la nube.
+10. Tocar una comida de "Recientemente registrado" abre `ui.MealSheet` con la foto, la
+    porción, los macros, la puntuación de salud (`model.HealthScore`) y los ingredientes.
+    "Corregir resultado" vuelve a `ReviewSheet` y reemplaza esa comida en vez de
+    agregar una nueva.
 ## Datos locales (SharedPreferences `calfree`)
 
 | Clave | Contenido |
