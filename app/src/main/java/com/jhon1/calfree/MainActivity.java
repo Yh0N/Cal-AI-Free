@@ -337,6 +337,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.navProfile).setOnClickListener(v -> showScreen(SCREEN_PROFILE));
         accountAvatar.setOnClickListener(v -> showScreen(SCREEN_PROFILE));
         findViewById(R.id.goalCard).setOnClickListener(v -> showWeighDialog());
+        findViewById(R.id.profileEdit).setOnClickListener(v -> openPlanEditor());
         findViewById(R.id.profileWeight).setOnClickListener(v -> openWeightHistory());
         findViewById(R.id.profileReminders).setOnClickListener(v -> showRemindersInfo());
         findViewById(R.id.profileRings).setOnClickListener(v -> showRingColors());
