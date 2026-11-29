@@ -5,8 +5,11 @@ import com.jhon1.calfree.data.Accounts;
 import com.jhon1.calfree.data.Cloud;
 import com.jhon1.calfree.data.DayRepository;
 import com.jhon1.calfree.data.Goals;
+import com.jhon1.calfree.data.ProductLookup;
 import com.jhon1.calfree.model.Food;
 import com.jhon1.calfree.model.Ingredient;
+import com.jhon1.calfree.model.Product;
+import com.jhon1.calfree.ui.BarcodeSheet;
 import com.jhon1.calfree.ui.MealSheet;
 import com.jhon1.calfree.ui.PhotoSheet;
 import com.jhon1.calfree.ui.ProgressRingView;
@@ -305,6 +308,10 @@ public class MainActivity extends Activity {
                 List<Uri> shots = new ArrayList<>();
                 shots.add(Uri.fromFile(new File(testImage)));
                 analyze(shots);
+            }
+            String testBarcode = getIntent().getStringExtra("test_barcode");
+            if (testBarcode != null && !testBarcode.isEmpty()) {
+                lookupBarcode(testBarcode);
             }
         }
 
@@ -1121,6 +1128,10 @@ public class MainActivity extends Activity {
             dialog.dismiss();
             openGallery();
         });
+        dialog.findViewById(R.id.rowBarcode).setOnClickListener(v -> {
+            dialog.dismiss();
+            scanBarcode();
+        });
         dialog.findViewById(R.id.cancelButton).setOnClickListener(v -> dialog.dismiss());
 
         Window window = dialog.getWindow();
@@ -1142,6 +1153,65 @@ public class MainActivity extends Activity {
         });
 
         dialog.show();
+    }
+
+    /** Abre la cámara que lee códigos de barras. */
+    private void scanBarcode() {
+        startActivityForResult(new Intent(this, BarcodeActivity.class), REQ_BARCODE);
+    }
+
+    private void lookupBarcode(String code) {
+        AlertDialog loading = new AlertDialog.Builder(this)
+                .setMessage("Buscando producto…")
+                .setCancelable(false)
+                .create();
+        loading.show();
+        executor.execute(() -> {
+            Product product = ProductLookup.find(code);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                loading.dismiss();
+                if (product == null) {
+                    showBarcodeNotFound(code);
+                } else {
+                    showBarcodeProduct(product);
+                }
+            });
+        });
+    }
+
+    private void showBarcodeProduct(Product product) {
+        BarcodeSheet sheet = new BarcodeSheet(this, product, (item, grams) -> {
+            double factor = grams / 100;
+            Food food = new Food();
+            food.name = item.brand.isEmpty() ? item.name : item.name + " · " + item.brand;
+            food.portion = grams;
+            food.kcal = item.kcal100 * factor;
+            food.protein = item.protein100 * factor;
+            food.carbs = item.carbs100 * factor;
+            food.fats = item.fats100 * factor;
+            food.fiber = item.fiber100 * factor;
+            food.sugar = item.sugar100 * factor;
+            food.sodium = item.sodium100 * factor;
+            food.confidence = "alta";
+            food.ingredientCount = 1;
+            food.ingredients.add(new Ingredient(item.name,
+                    (int) Math.round(grams), food.kcal));
+            applyFood(food);
+        });
+        sheet.show();
+    }
+
+    private void showBarcodeNotFound(String code) {
+        new AlertDialog.Builder(this)
+                .setTitle("No encontramos ese producto")
+                .setMessage("El código " + code + " no está en Open Food Facts. "
+                        + "Podés cargarlo a mano o sacarle una foto.")
+                .setPositiveButton("Cargar a mano", (dialog, which) -> showReview(new Food()))
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     @Override
@@ -1222,6 +1292,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------ plan / peso
 
     private static final int REQ_EDIT_PLAN = 51;
+    private static final int REQ_BARCODE = 52;
 
     private void openPlanEditor() {
         Intent intent = new Intent(this, OnboardingActivity.class);
@@ -1736,6 +1807,15 @@ public class MainActivity extends Activity {
                 renderAll();
                 refreshProfile();
                 toast("Plan actualizado");
+            }
+            return;
+        }
+        if (requestCode == REQ_BARCODE) {
+            if (resultCode == RESULT_OK && data != null) {
+                String code = data.getStringExtra(BarcodeActivity.EXTRA_CODE);
+                if (code != null && !code.isEmpty()) {
+                    lookupBarcode(code);
+                }
             }
             return;
         }
