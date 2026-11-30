@@ -9,15 +9,4 @@
                 android:type="linear" />
         </shape>
     </item>
-    <item>
-        <shape>
-            <gradient
-                android:centerX="0.5"
-                android:centerY="0.02"
-                android:endColor="#00FF8A3D"
-                android:gradientRadius="520dp"
-                android:startColor="#28FF8A3D"
-                android:type="radial" />
-        </shape>
-    </item>
 </layer-list>
