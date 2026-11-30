@@ -936,6 +936,7 @@ public class MainActivity extends Activity {
         String[] letters = { "D", "L", "M", "M", "J", "V", "S" };
         Calendar today = Calendar.getInstance();
         int offset = today.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY;
+        strip.setWeightSum(7f);
 
         for (int i = 0; i < 7; i++) {
             Calendar day = Calendar.getInstance();
@@ -946,19 +947,24 @@ public class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             cell.setLayoutParams(cellParams);
             cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setGravity(Gravity.CENTER);
 
             boolean isToday = i == offset;
+            int dayIndex = day.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY;
 
             TextView letter = new TextView(this);
-            letter.setText(letters[i]);
+            letter.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            letter.setGravity(Gravity.CENTER);
+            letter.setText(letters[dayIndex]);
             letter.setTextSize(10f);
             letter.setTextColor(color(isToday ? R.color.textPrimary : R.color.textDim));
             letter.setTypeface(Typeface.DEFAULT, isToday ? Typeface.BOLD : Typeface.NORMAL);
             cell.addView(letter);
 
             FrameLayout slot = new FrameLayout(this);
-            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(dp(44), dp(52));
+            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
             slotParams.topMargin = dp(6);
             slot.setLayoutParams(slotParams);
             if (isToday) {
@@ -966,7 +972,7 @@ public class MainActivity extends Activity {
             }
 
             FrameLayout circle = new FrameLayout(this);
-            circle.setLayoutParams(new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+            circle.setLayoutParams(new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
             if (isToday) {
                 circle.setBackgroundResource(R.drawable.circle_white);
             } else {
