@@ -10,12 +10,14 @@ estimaciones son aproximadas y sirven como guía.
 ## Funciones
 
 - Registro e inicio de sesión con Google.
-- Plan personalizado con edad, sexo, altura, peso, actividad y objetivo.
+- Plan personalizado con fecha de nacimiento, sexo, altura, peso, actividad y
+  objetivo. La edad se calcula sola a partir de la fecha.
 - Cálculo de la meta diaria con la fórmula Mifflin-St Jeor.
 - Análisis de comidas con una o varias fotos desde cámara o galería.
 - Lista editable de alimentos antes de calcular: agregar, corregir cocción y gramos.
 - Alta de comida por código de barras usando Open Food Facts.
-- Inicio con calorías restantes, anillos de macros y puntaje de salud.
+- Inicio con calorías restantes (en rojo si te pasás), total de la semana,
+  anillos de macros y puntaje de salud.
 - Historial de comidas con foto, detalle y borrado con confirmación.
 - Progreso con historial de peso, racha y resumen de los últimos días.
 - Edición del peso y la altura desde **Editar mis datos del plan**.
@@ -54,7 +56,8 @@ desinstalar la versión anterior; eso elimina los datos locales de la app.
 ## Primeros pasos
 
 1. Abrí CalFree e iniciá sesión con Google.
-2. Completá tu plan: sexo, edad, altura, peso, actividad y objetivo.
+2. Completá tu plan: sexo, fecha de nacimiento, altura, peso, actividad y
+   objetivo.
 3. En **Inicio**, tocá el botón **+** para sacar una foto, elegir una imagen o
    escanear un código de barras.
 4. Revisá los alimentos y los gramos antes de agregar la comida al día.

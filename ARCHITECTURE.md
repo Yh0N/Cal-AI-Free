@@ -76,7 +76,7 @@ com.jhon1.calfree
 
 | Clave | Contenido |
 |---|---|
-| `profile_<uid>` | Sexo, edad, altura, peso, actividad, objetivo |
+| `profile_<uid>` | Sexo, fecha de nacimiento, altura, peso, actividad, objetivo |
 | `goals_<uid>` | kcal y macros calculados |
 | `checkin_<uid>` | Último check-in |
 | `weighhist_<uid>` | Historial de peso |
