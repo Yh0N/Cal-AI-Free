@@ -16,6 +16,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,7 +30,9 @@ import org.json.JSONObject;
  */
 public class OnboardingActivity extends Activity {
 
-    private static final int STROKE_ON = 0xFFF4F2F7;
+    private static final String TAG_TITLE = "optionTitle";
+    private static final String TAG_DESC = "optionDesc";
+    private static final String TAG_CHECK = "optionCheck";
 
     private String sex = "";
     private String activity = "";
@@ -54,6 +57,8 @@ public class OnboardingActivity extends Activity {
     private TextView resultNote;
     private LinearLayout activityCards;
     private LinearLayout goalCards;
+    private View notice;
+    private TextView noticeText;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,9 +70,8 @@ public class OnboardingActivity extends Activity {
     }
 
     private View buildUi() {
-        LinearLayout root = new LinearLayout(this);
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundResource(R.drawable.bg_app);
-        root.setOrientation(LinearLayout.VERTICAL);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -99,7 +103,11 @@ public class OnboardingActivity extends Activity {
         sexFemale = optionCard(sexRow, "Mujer", null, 1f);
         sexMale.setOnClickListener(v -> pickSex("male"));
         sexFemale.setOnClickListener(v -> pickSex("female"));
-        body.addView(sexRow);
+        sexRow.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout sexGroup = cardContainer(R.drawable.card, dp(6));
+        sexGroup.addView(sexRow);
+        body.addView(sexGroup);
 
         body.addView(sectionLabel("TUS DATOS"));
         LinearLayout dataRow = new LinearLayout(this);
@@ -112,7 +120,11 @@ public class OnboardingActivity extends Activity {
         body.addView(sectionLabel("ACTIVIDAD FÍSICA"));
         activityCards = new LinearLayout(this);
         activityCards.setOrientation(LinearLayout.VERTICAL);
-        body.addView(activityCards);
+        activityCards.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout activityGroup = cardContainer(R.drawable.card, dp(6));
+        activityGroup.addView(activityCards);
+        body.addView(activityGroup);
         addActivity("Sedentario", "Trabajo de escritorio, poco movimiento", "sedentary");
         addActivity("Ligeramente activo", "Caminatas o ejercicio 1 a 3 días por semana", "light");
         addActivity("Moderado", "Ejercicio 3 a 5 días por semana", "moderate");
@@ -121,7 +133,11 @@ public class OnboardingActivity extends Activity {
         body.addView(sectionLabel("OBJETIVO"));
         goalCards = new LinearLayout(this);
         goalCards.setOrientation(LinearLayout.VERTICAL);
-        body.addView(goalCards);
+        goalCards.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout goalGroup = cardContainer(R.drawable.card, dp(6));
+        goalGroup.addView(goalCards);
+        body.addView(goalGroup);
         addGoal("Bajar peso", "Déficit calórico para perder grasa", "lose");
         addGoal("Mantener peso", "Comer lo mismo que gastás", "keep");
         addGoal("Subir peso", "Superávit para ganar músculo", "gain");
@@ -178,6 +194,8 @@ public class OnboardingActivity extends Activity {
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(14), 0, 0);
         body.addView(footer);
+
+        root.addView(buildNotice());
 
         return root;
     }
@@ -256,17 +274,32 @@ public class OnboardingActivity extends Activity {
 
     /** Pinta el card según esté elegido o no. */
     private void mark(View card, boolean selected) {
-        TextView title = (TextView) ((LinearLayout) card).getChildAt(0);
-        TextView desc = ((LinearLayout) card).getChildCount() > 1
-                ? (TextView) ((LinearLayout) card).getChildAt(1) : null;
-        title.setTextColor(color(selected ? R.color.textPrimary : R.color.textMuted));
-        if (desc != null) {
-            desc.setTextColor(color(selected ? R.color.textMuted : R.color.textDim));
+        TextView title = card.findViewWithTag(TAG_TITLE);
+        if (title == null) {
+            return;
         }
+        TextView desc = card.findViewWithTag(TAG_DESC);
+        FrameLayout check = card.findViewWithTag(TAG_CHECK);
+
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
-        bg.setColor(selected ? 0xFF241D30 : 0xFF141118);
-        bg.setStroke(dp(1), selected ? STROKE_ON : 0xFF252030);
+        if (check == null) {
+            bg.setColor(selected ? 0xFFF4F2F7 : 0x00000000);
+            title.setTextColor(selected ? 0xFF121016 : color(R.color.textMuted));
+        } else {
+            bg.setColor(selected ? 0xFF241D30 : 0x00000000);
+            title.setTextColor(selected ? color(R.color.textPrimary) : color(R.color.textMuted));
+            if (desc != null) {
+                desc.setTextColor(selected ? color(R.color.textMuted) : color(R.color.textDim));
+            }
+            GradientDrawable indicator = new GradientDrawable();
+            indicator.setShape(GradientDrawable.OVAL);
+            indicator.setColor(selected ? 0xFFF4F2F7 : 0x00000000);
+            indicator.setStroke(dp(1), selected ? 0xFFF4F2F7 : 0xFF3A3247);
+            check.setBackground(indicator);
+            ImageView icon = (ImageView) check.getChildAt(0);
+            icon.setAlpha(selected ? 1f : 0f);
+        }
         card.setBackground(bg);
     }
 
@@ -402,39 +435,71 @@ public class OnboardingActivity extends Activity {
 
     private View optionCard(LinearLayout row, String title, String desc, float weight) {
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(14), dp(16), dp(14), dp(16));
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
         LinearLayout.LayoutParams params;
         if (weight > 0) {
             params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight);
             if (row.getChildCount() > 0) {
                 params.leftMargin = dp(8);
             }
+            card.setMinimumHeight(dp(52));
         } else {
             params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.topMargin = dp(8);
+            params.topMargin = dp(2);
+            card.setMinimumHeight(dp(56));
         }
         card.setLayoutParams(params);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (desc == null) {
+            content.setGravity(Gravity.CENTER);
+        }
 
         TextView titleView = new TextView(this);
         titleView.setText(title);
         titleView.setTextSize(15f);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setTextColor(color(R.color.textMuted));
-        titleView.setGravity(Gravity.CENTER);
-        card.addView(titleView);
+        titleView.setGravity(desc == null ? Gravity.CENTER : Gravity.START);
+        titleView.setTag(TAG_TITLE);
+        content.addView(titleView);
 
         if (desc != null) {
             TextView descView = new TextView(this);
             descView.setText(desc);
             descView.setTextSize(11f);
             descView.setTextColor(color(R.color.textDim));
-            descView.setGravity(Gravity.CENTER);
             descView.setPadding(0, dp(4), 0, 0);
-            card.addView(descView);
+            descView.setLineSpacing(dp(1), 1f);
+            descView.setTag(TAG_DESC);
+            content.addView(descView);
         }
+        card.addView(content);
+
+        if (desc != null) {
+            FrameLayout check = new FrameLayout(this);
+            LinearLayout.LayoutParams checkParams =
+                    new LinearLayout.LayoutParams(dp(22), dp(22));
+            checkParams.leftMargin = dp(12);
+            check.setLayoutParams(checkParams);
+            check.setTag(TAG_CHECK);
+
+            ImageView icon = new ImageView(this);
+            icon.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            icon.setImageResource(R.drawable.ic_check);
+            icon.setColorFilter(0xFF121016);
+            icon.setAlpha(0f);
+            check.addView(icon);
+            card.addView(check);
+        }
+
         row.addView(card);
         return card;
     }
@@ -567,7 +632,73 @@ public class OnboardingActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    private int statusBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
     }
+
+    private void toast(String message) {
+        showNotice(message);
+    }
+
+    private View buildNotice() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(14), dp(12), dp(16), dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(0xFF241D30);
+        bg.setStroke(dp(1), 0xFF3A3247);
+        box.setBackground(bg);
+        box.setElevation(dp(8));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        params.gravity = Gravity.TOP;
+        params.setMargins(dp(20), statusBarHeight() + dp(12), dp(20), 0);
+        box.setLayoutParams(params);
+
+        ImageView icon = new ImageView(this);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(18), dp(18));
+        iconParams.rightMargin = dp(10);
+        icon.setLayoutParams(iconParams);
+        icon.setImageResource(R.drawable.ic_info);
+        icon.setColorFilter(0xFFF4F2F7);
+        box.addView(icon);
+
+        noticeText = new TextView(this);
+        noticeText.setTextSize(13f);
+        noticeText.setTextColor(0xFFF4F2F7);
+        noticeText.setLineSpacing(dp(2), 1f);
+        box.addView(noticeText, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        box.setVisibility(View.GONE);
+        notice = box;
+        return box;
+    }
+
+    private void showNotice(String message) {
+        if (notice == null) {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        noticeText.setText(message);
+        notice.animate().cancel();
+        notice.setVisibility(View.VISIBLE);
+        notice.setAlpha(0f);
+        notice.setTranslationY(-dp(10));
+        notice.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        notice.removeCallbacks(hideNotice);
+        notice.postDelayed(hideNotice, 2600);
+    }
+
+    private final Runnable hideNotice = () -> {
+        if (notice == null) {
+            return;
+        }
+        notice.animate().alpha(0f).translationY(-dp(10)).setDuration(160)
+                .withEndAction(() -> notice.setVisibility(View.GONE)).start();
+    };
 }
