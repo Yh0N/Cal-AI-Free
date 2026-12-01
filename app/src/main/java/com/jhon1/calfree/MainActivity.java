@@ -22,6 +22,7 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -97,6 +98,14 @@ public class MainActivity extends Activity {
         JSONObject goals = Goals.loadGoals(this, userId);
         if (goals == null) {
             return;
+        }
+        // Si cumplió años, la meta se recalcula sola con la edad nueva.
+        JSONObject profile = Goals.loadProfile(this, userId);
+        if (profile != null && goals.optInt("age", -1) != Goals.age(profile)) {
+            JSONObject refreshed = Goals.save(this, userId, profile);
+            if (refreshed != null) {
+                goals = refreshed;
+            }
         }
         goalKcal = goals.optDouble("kcal", goalKcal);
         goalProtein = goals.optDouble("protein", goalProtein);
@@ -204,6 +213,10 @@ public class MainActivity extends Activity {
     private TextView goalKcalText;
     private TextView goalMacrosText;
     private TextView goalWeightText;
+    private TextView weekSummaryKcal;
+    private TextView weekSummaryGoal;
+    private TextView weekSummaryStatus;
+    private ProgressBar weekSummaryBar;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -255,6 +268,10 @@ public class MainActivity extends Activity {
         kcalGoalSmall = findViewById(R.id.kcalGoalSmall);
         kcalLabel = findViewById(R.id.kcalLabel);
         kcalHint = findViewById(R.id.kcalHint);
+        weekSummaryKcal = findViewById(R.id.weekSummaryKcal);
+        weekSummaryGoal = findViewById(R.id.weekSummaryGoal);
+        weekSummaryStatus = findViewById(R.id.weekSummaryStatus);
+        weekSummaryBar = findViewById(R.id.weekSummaryBar);
         macroPageKcal = findViewById(R.id.macroPageKcal);
         macroPageHint = findViewById(R.id.macroPageHint);
         macroPageTip = findViewById(R.id.macroPageTip);
@@ -419,6 +436,7 @@ public class MainActivity extends Activity {
     private void renderAll() {
         double[] t = totals();
         renderNumbers(t);
+        renderWeekSummary();
         updateHealth(t[0], t[1], t[4], t[5], t[6]);
 
         streak.setText(String.valueOf(computeStreak()));
@@ -430,21 +448,38 @@ public class MainActivity extends Activity {
     private void renderNumbers(double[] t) {
         double kcal = t[0], protein = t[1], carbs = t[2], fats = t[3];
         double leftKcal = Math.max(0, goalKcal - kcal);
+        double overKcal = Math.max(0, kcal - goalKcal);
+        boolean over = overKcal > 0;
 
         if (showConsumed) {
             kcalLabel.setText("Calorías consumidas");
             kcalRemaining.setText(fmt(kcal));
+            kcalRemaining.setTextColor(color(R.color.textPrimary));
             kcalHint.setText("Tocá para ver las restantes");
+            kcalGoalSmall.setText("/" + fmt(goalKcal));
+        } else if (over) {
+            kcalLabel.setText("Calorías de más");
+            kcalRemaining.setText("+" + fmt(overKcal));
+            kcalRemaining.setTextColor(color(R.color.bad));
+            kcalHint.setText("Tocá para ver las consumidas");
+            kcalGoalSmall.setText("kcal");
         } else {
             kcalLabel.setText("Calorías restantes");
             kcalRemaining.setText(fmt(leftKcal));
+            kcalRemaining.setTextColor(color(R.color.textPrimary));
             kcalHint.setText("Tocá para ver las consumidas");
+            kcalGoalSmall.setText("/" + fmt(goalKcal));
         }
         kcalSub.setText(showConsumed
-                ? "de " + fmt(goalKcal) + " kcal · faltan " + fmt(leftKcal)
-                : fmt(kcal) + " de " + fmt(goalKcal) + " kcal");
-        kcalGoalSmall.setText("/" + fmt(goalKcal));
-        double kcalShown = showConsumed ? kcal : leftKcal;
+                ? (over
+                        ? "de " + fmt(goalKcal) + " kcal · " + fmt(overKcal) + " de más"
+                        : "de " + fmt(goalKcal) + " kcal · faltan " + fmt(leftKcal))
+                : over
+                        ? "Consumiste " + fmt(kcal) + " de " + fmt(goalKcal) + " kcal"
+                        : fmt(kcal) + " de " + fmt(goalKcal) + " kcal");
+        double kcalShown = showConsumed ? kcal : (over ? goalKcal : leftKcal);
+        kcalRing.setRingColors(color(R.color.ringTrack),
+                color(over ? R.color.bad : R.color.energy));
         kcalRing.setProgress(goalKcal <= 0 ? 0f : (float) Math.min(1d, kcalShown / goalKcal));
 
         proteinValue.setText(fmt(showConsumed ? protein : Math.max(0, goalProtein - protein)) + "g");
@@ -487,6 +522,49 @@ public class MainActivity extends Activity {
         fiberRing.setProgress(goalFiber <= 0 ? 0f : (float) Math.min(1d, t[4] / goalFiber));
         sugarRing.setProgress(goalSugar <= 0 ? 0f : (float) Math.min(1d, t[5] / goalSugar));
         sodiumRing.setProgress(goalSodium <= 0 ? 0f : (float) Math.min(1d, t[6] / goalSodium));
+    }
+
+    /** Total de calorías de la semana en curso (domingo a sábado). */
+    private void renderWeekSummary() {
+        if (weekSummaryKcal == null) {
+            return;
+        }
+        Calendar today = Calendar.getInstance();
+        int offset = today.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY;
+        double total = 0;
+        for (int i = 0; i < 7; i++) {
+            Calendar day = Calendar.getInstance();
+            day.add(Calendar.DAY_OF_MONTH, i - offset);
+            total += days.kcal(day);
+        }
+
+        double weekGoal = goalKcal * 7;
+        weekSummaryKcal.setText(fmt(total));
+        weekSummaryGoal.setText("/ " + fmt(weekGoal) + " kcal");
+
+        if (total <= 0) {
+            weekSummaryStatus.setText("Sin comidas todavía");
+            weekSummaryStatus.setTextColor(color(R.color.textDim));
+            weekSummaryBar.setProgress(0);
+            weekSummaryBar.setProgressTintList(
+                    ColorStateList.valueOf(color(R.color.energy)));
+            return;
+        }
+        double diff = weekGoal - total;
+        if (diff < 0) {
+            weekSummaryStatus.setText("Te pasaste " + fmt(-diff) + " kcal");
+            weekSummaryStatus.setTextColor(color(R.color.bad));
+            weekSummaryBar.setProgress(100);
+            weekSummaryBar.setProgressTintList(
+                    ColorStateList.valueOf(color(R.color.bad)));
+        } else {
+            weekSummaryStatus.setText("Te quedan " + fmt(diff) + " kcal");
+            weekSummaryStatus.setTextColor(color(R.color.textMuted));
+            weekSummaryBar.setProgress(weekGoal <= 0 ? 0
+                    : (int) Math.round(Math.min(1d, total / weekGoal) * 100));
+            weekSummaryBar.setProgressTintList(
+                    ColorStateList.valueOf(color(R.color.energy)));
+        }
     }
 
     private void showMacro(RingView ring, TextView value, TextView target, TextView percent,
@@ -1603,7 +1681,8 @@ public class MainActivity extends Activity {
                     kcal, letters[day.get(Calendar.DAY_OF_WEEK) - 1], i == offset));
         }
 
-        progressSubtitle.setText("Últimos 7 días · promedio sobre los días registrados");
+        progressSubtitle.setText("Esta semana: " + fmt(totalKcal) + " de "
+                + fmt(goalKcal * 7) + " kcal");
         TextView emptyChart = findViewById(R.id.progressEmpty);
         if (emptyChart != null) {
             emptyChart.setVisibility(totalMeals == 0 ? View.VISIBLE : View.GONE);
