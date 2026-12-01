@@ -184,12 +184,31 @@ public final class Goals {
 
     // ---------------------------------------------------------------- cálculo
 
+    /**
+     * Edad actual a partir de la fecha de nacimiento.
+     * Si el perfil viejo no tiene `birthDate`, usa la edad guardada.
+     */
+    public static int age(JSONObject profile) {
+        String birth = profile.optString("birthDate", "");
+        if (!birth.isEmpty()) {
+            try {
+                java.time.LocalDate date = java.time.LocalDate.parse(birth);
+                int years = java.time.Period.between(date, java.time.LocalDate.now()).getYears();
+                if (years >= 0) {
+                    return years;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return profile.optInt("age", 0);
+    }
+
     /** Metas a partir del perfil. Claves del perfil en inglés. */
     public static JSONObject compute(JSONObject profile) {
         boolean male = "male".equals(profile.optString("sex"));
         double weight = profile.optDouble("weight", 0);
         double height = profile.optDouble("height", 0);
-        int age = profile.optInt("age", 0);
+        int age = age(profile);
 
         double bmr = 10 * weight + 6.25 * height - 5 * age + (male ? 5 : -161);
         double tdee = bmr * activityFactor(profile.optString("activity", "sedentary"));
@@ -219,6 +238,7 @@ public final class Goals {
         JSONObject goals = new JSONObject();
         try {
             goals.put("kcal", kcalRounded);
+            goals.put("age", age);
             goals.put("protein", protein);
             goals.put("carbs", carbs);
             goals.put("fats", fats);

@@ -5,6 +5,7 @@ import com.jhon1.calfree.data.Goals;
 
 
 import android.app.Activity;
+import android.app.DatePickerDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -24,9 +25,13 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.util.Calendar;
+import java.util.Locale;
+
 /**
- * Registro de datos del usuario: sexo, edad, altura, peso, actividad y objetivo.
- * Calcula la meta diaria con Mifflin-St Jeor y la guarda para la cuenta activa.
+ * Registro de datos del usuario: sexo, fecha de nacimiento, altura, peso,
+ * actividad y objetivo. Calcula la meta diaria con Mifflin-St Jeor y la guarda
+ * para la cuenta activa.
  */
 public class OnboardingActivity extends Activity {
 
@@ -38,10 +43,12 @@ public class OnboardingActivity extends Activity {
     private String activity = "";
     private String goalType = "";
     private double rate = 0.5;
+    private String birthDate = "";
     private boolean editMode = false;
     private Typeface inter;
 
-    private EditText ageInput;
+    private TextView birthInput;
+    private TextView birthAge;
     private EditText heightInput;
     private EditText weightInput;
 
@@ -110,9 +117,9 @@ public class OnboardingActivity extends Activity {
         body.addView(sexGroup);
 
         body.addView(sectionLabel("TUS DATOS"));
+        body.addView(birthField());
         LinearLayout dataRow = new LinearLayout(this);
         dataRow.setOrientation(LinearLayout.HORIZONTAL);
-        ageInput = field(dataRow, "Edad", "años");
         heightInput = field(dataRow, "Altura", "cm");
         weightInput = field(dataRow, "Peso", "kg");
         body.addView(dataRow);
@@ -211,7 +218,17 @@ public class OnboardingActivity extends Activity {
         activity = profile.optString("activity", "");
         goalType = profile.optString("goalType", "");
         rate = profile.optDouble("rate", 0.5);
-        ageInput.setText(String.valueOf(profile.optInt("age", 0)));
+        birthDate = profile.optString("birthDate", "");
+        if (birthDate.isEmpty()) {
+            // Perfil viejo: conservamos la edad guardada como fecha aproximada.
+            int savedAge = profile.optInt("age", 0);
+            if (savedAge > 0) {
+                Calendar birth = Calendar.getInstance();
+                birth.add(Calendar.YEAR, -savedAge);
+                birthDate = isoDate(birth);
+            }
+        }
+        updateBirthLabel();
         heightInput.setText(fmtNum(profile.optDouble("height", 0)));
         weightInput.setText(fmtNum(profile.optDouble("weight", 0)));
         if (!editMode) {
@@ -357,8 +374,17 @@ public class OnboardingActivity extends Activity {
             }
             return null;
         }
-        Integer age = readInt(ageInput, 14, 90, "edad");
-        if (age == null) {
+        if (birthDate.isEmpty()) {
+            if (!silent) {
+                toast("Falta tu fecha de nacimiento");
+            }
+            return null;
+        }
+        int age = ageFromBirthDate(birthDate);
+        if (age < 14 || age > 90) {
+            if (!silent) {
+                toast("Revisá tu fecha de nacimiento");
+            }
             return null;
         }
         Double height = readDouble(heightInput, 120, 230, "altura");
@@ -372,7 +398,8 @@ public class OnboardingActivity extends Activity {
         JSONObject profile = new JSONObject();
         try {
             profile.put("sex", sex);
-            profile.put("age", age.intValue());
+            profile.put("birthDate", birthDate);
+            profile.put("age", age);
             profile.put("height", height.doubleValue());
             profile.put("weight", weight.doubleValue());
             profile.put("activity", activity);
@@ -582,6 +609,122 @@ public class OnboardingActivity extends Activity {
         return input;
     }
 
+    /** Fecha de nacimiento: se toca y se elige en el calendario. */
+    private View birthField() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        column.setClickable(true);
+        column.setFocusable(true);
+
+        TextView header = new TextView(this);
+        header.setText("Fecha de nacimiento (día/mes/año)");
+        header.setTextSize(11f);
+        header.setTextColor(color(R.color.textDim));
+        column.addView(header);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        birthInput = new TextView(this);
+        birthInput.setText("Elegí tu fecha");
+        birthInput.setTextSize(16f);
+        birthInput.setTextColor(color(R.color.textDim));
+        birthInput.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(birthInput, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        birthAge = new TextView(this);
+        birthAge.setTextSize(12f);
+        birthAge.setTextColor(color(R.color.textMuted));
+        row.addView(birthAge);
+        column.addView(row);
+
+        View underline = new View(this);
+        underline.setBackgroundColor(color(R.color.track));
+        underline.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        column.addView(underline);
+
+        column.setOnClickListener(v -> showDatePicker());
+        return column;
+    }
+
+    private void showDatePicker() {
+        Calendar initial = Calendar.getInstance();
+        if (!birthDate.isEmpty()) {
+            try {
+                String[] parts = birthDate.split("-");
+                initial.set(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) - 1,
+                        Integer.parseInt(parts[2]));
+            } catch (Exception ignored) {
+            }
+        } else {
+            initial.add(Calendar.YEAR, -25);
+        }
+        DatePickerDialog dialog = new DatePickerDialog(this,
+                (picker, year, month, day) -> {
+                    Calendar picked = Calendar.getInstance();
+                    picked.set(year, month, day);
+                    birthDate = isoDate(picked);
+                    updateBirthLabel();
+                    updateResult();
+                },
+                initial.get(Calendar.YEAR), initial.get(Calendar.MONTH),
+                initial.get(Calendar.DAY_OF_MONTH));
+        Calendar min = Calendar.getInstance();
+        min.add(Calendar.YEAR, -90);
+        Calendar max = Calendar.getInstance();
+        max.add(Calendar.YEAR, -14);
+        dialog.getDatePicker().setMinDate(min.getTimeInMillis());
+        dialog.getDatePicker().setMaxDate(max.getTimeInMillis());
+        dialog.show();
+    }
+
+    private void updateBirthLabel() {
+        if (birthInput == null) {
+            return;
+        }
+        if (birthDate.isEmpty()) {
+            birthInput.setText("Elegí tu fecha");
+            birthInput.setTextColor(color(R.color.textDim));
+            birthAge.setText("");
+            return;
+        }
+        birthInput.setText(displayDate(birthDate));
+        birthInput.setTextColor(color(R.color.textPrimary));
+        birthAge.setText(ageFromBirthDate(birthDate) + " años");
+    }
+
+    private static String isoDate(Calendar date) {
+        return String.format(Locale.ROOT, "%04d-%02d-%02d",
+                date.get(Calendar.YEAR), date.get(Calendar.MONTH) + 1,
+                date.get(Calendar.DAY_OF_MONTH));
+    }
+
+    private static String displayDate(String iso) {
+        try {
+            String[] parts = iso.split("-");
+            return parts[2] + "/" + parts[1] + "/" + parts[0];
+        } catch (Exception e) {
+            return iso;
+        }
+    }
+
+    private static int ageFromBirthDate(String iso) {
+        try {
+            java.time.LocalDate birth = java.time.LocalDate.parse(iso);
+            return java.time.Period.between(birth, java.time.LocalDate.now()).getYears();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     private LinearLayout cardContainer(int bgRes, int padding) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -591,11 +734,6 @@ public class OnboardingActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- utils
-
-    private Integer readInt(EditText input, int min, int max, String name) {
-        Double value = readDouble(input, min, max, name);
-        return value == null ? null : (int) Math.round(value);
-    }
 
     private Double readDouble(EditText input, double min, double max, String name) {
         String raw = input.getText().toString().trim().replace(",", ".");
